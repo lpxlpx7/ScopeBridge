@@ -18,6 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Diagnose Qt repository (temporary)
+        continue-on-error: true
+        shell: bash
+        run: |
+          python -m pip install -q aqtinstall
+          python -m aqt list-qt windows desktop | tail -3
+          python -m aqt list-qt windows desktop --arch 6.11.2 || true
+          python -m aqt list-qt windows desktop --arch 6.10.2 || true
+          curl -s https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/ | grep -o 'href="qt6_6[0-9]*[^"]*"' | tail -8
+          curl -s https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6112/ | grep -o 'href="[^"]*"' | head -20
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
