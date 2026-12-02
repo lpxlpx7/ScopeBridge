@@ -18,24 +18,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Diagnose Qt repository (temporary)
-        continue-on-error: true
-        shell: bash
-        run: |
-          python -m pip install -q aqtinstall
-          python -m aqt list-qt windows desktop | tail -3
-          python -m aqt list-qt windows desktop --arch 6.11.2 || true
-          python -m aqt list-qt windows desktop --arch 6.10.2 || true
-          curl -s https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/ | grep -o 'href="qt6_6[0-9]*[^"]*"' | tail -8
-          curl -s https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6112/ | grep -o 'href="[^"]*"' | head -20
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      # Qt 6.11 moved to one repository folder per compiler, which aqtinstall 3.3
+      # (and install-qt-action) cannot read yet, so the archives are fetched directly.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
         with:
-          version: '6.11.2'
-          arch: win64_mingw
-          tools: 'tools_mingw1310'
-          cache: true
+          path: Qt
+          key: qt-6.11.2-mingw1310-v1
+
+      - name: Install Qt 6.11.2 and MinGW 13.1
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop'
+          function Get-QtPackage($repo, $package, $wanted) {
+            $xml = [xml](Invoke-WebRequest "$root/$repo/Updates.xml" -UseBasicParsing).Content
+            $entry = $xml.Updates.PackageUpdate | Where-Object { $_.Name -eq $package }
+            if (-not $entry) { throw "$package not found in $repo" }
+            foreach ($archive in ($entry.DownloadableArchives -split ',\s*')) {
+              if ($wanted -and -not ($wanted | Where-Object { $archive -like "$_*" })) { continue }
+              $file = Join-Path $env:RUNNER_TEMP $archive
+              Write-Host "Downloading $archive"
+              curl.exe -sSfL --retry 3 -o $file "$root/$repo/$package/$($entry.Version)$archive"
+              if ($LASTEXITCODE) { throw "Download failed: $archive" }
+              7z x -y -bso0 "-oQt" $file
+              if ($LASTEXITCODE) { throw "Extract failed: $archive" }
+            }
+          }
+          Get-QtPackage 'qt6_6112/qt6_6112_mingw' 'qt.qt6.6112.win64_mingw' @('qtbase', 'qtsvg', 'qttools', 'qttranslations', 'd3dcompiler', 'opengl32sw')
+          Get-QtPackage 'tools_mingw1310' 'qt.tools.win64_mingw1310' $null
+
+      - name: Locate Qt
+        shell: pwsh
+        run: |
+          $qt = Get-ChildItem Qt -Recurse -Filter Qt6Config.cmake | Select-Object -First 1
+          if (-not $qt) { throw 'Qt6Config.cmake not found' }
+          $prefix = $qt.Directory.Parent.Parent.Parent.FullName
+          $gcc = Get-ChildItem Qt -Recurse -Filter g++.exe | Select-Object -First 1
+          if (-not $gcc) { throw 'g++.exe not found' }
+          "QT_ROOT_DIR=$prefix" >> $env:GITHUB_ENV
+          "MINGW_BIN=$($gcc.Directory.FullName)" >> $env:GITHUB_ENV
+          Write-Host "Qt: $prefix"; Write-Host "MinGW: $($gcc.Directory.FullName)"
 
       - name: Check tag matches the CMake version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -50,13 +75,12 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          $mingw = "$env:IQTA_TOOLS/mingw1310_64/bin"
+          $mingw = $env:MINGW_BIN
           $env:PATH = "$mingw;$env:QT_ROOT_DIR/bin;$env:PATH"
           cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
             -DCMAKE_CXX_COMPILER="$mingw/g++.exe" -DCMAKE_MAKE_PROGRAM="$mingw/mingw32-make.exe"
           cmake --build build -j 4
-          "MINGW_BIN=$mingw" >> $env:GITHUB_ENV
 
       # The renderer DLL, TopSky and the symbology preset are built outside this
       # repository, so they are carried over from the latest published release.
