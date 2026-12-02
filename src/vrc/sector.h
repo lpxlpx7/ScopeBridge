@@ -12,6 +12,8 @@ namespace scopebridge::vrc {
 
 extern const QStringList vrcSections;
 
+// Reads a EuroScope text file: UTF-8 when valid, otherwise Latin-1 byte for byte.
+QString readSectorText(const QString &path);
 QString vrcAscii(const QString &text, bool replace);
 QPair<QString, QString> splitComment(const QString &line);
 QStringList tokens(const QString &text);
