@@ -1,0 +1,122 @@
+name: Build and release
+
+# Every push and pull request is built; pushing a tag such as v1.4.0 also publishes
+# ScopeBridge-Windows-x64.zip as a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Qt 6.11 moved to one repository folder per compiler, which aqtinstall 3.3
+      # (and install-qt-action) cannot read yet, so the archives are fetched directly.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: Qt
+          key: qt-6.11.2-mingw1310-v1
+
+      - name: Install Qt 6.11.2 and MinGW 13.1
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop'
+          function Get-QtPackage($repo, $package, $wanted) {
+            $xml = [xml](Invoke-WebRequest "$root/$repo/Updates.xml" -UseBasicParsing).Content
+            $entry = $xml.Updates.PackageUpdate | Where-Object { $_.Name -eq $package }
+            if (-not $entry) { throw "$package not found in $repo" }
+            foreach ($archive in ($entry.DownloadableArchives -split ',\s*')) {
+              if ($wanted -and -not ($wanted | Where-Object { $archive -like "$_*" })) { continue }
+              $file = Join-Path $env:RUNNER_TEMP $archive
+              Write-Host "Downloading $archive"
+              curl.exe -sSfL --retry 3 -o $file "$root/$repo/$package/$($entry.Version)$archive"
+              if ($LASTEXITCODE) { throw "Download failed: $archive" }
+              7z x -y -bso0 "-oQt" $file
+              if ($LASTEXITCODE) { throw "Extract failed: $archive" }
+            }
+          }
+          Get-QtPackage 'qt6_6112/qt6_6112_mingw' 'qt.qt6.6112.win64_mingw' @('qtbase', 'qtsvg', 'qttools', 'qttranslations', 'd3dcompiler', 'opengl32sw')
+          Get-QtPackage 'tools_mingw1310' 'qt.tools.win64_mingw1310' $null
+
+      - name: Locate Qt
+        shell: pwsh
+        run: |
+          $qt = Get-ChildItem Qt -Recurse -Filter Qt6Config.cmake | Select-Object -First 1
+          if (-not $qt) { throw 'Qt6Config.cmake not found' }
+          $prefix = $qt.Directory.Parent.Parent.Parent.FullName
+          $gcc = Get-ChildItem Qt -Recurse -Filter g++.exe | Select-Object -First 1
+          if (-not $gcc) { throw 'g++.exe not found' }
+          "QT_ROOT_DIR=$prefix" >> $env:GITHUB_ENV
+          "MINGW_BIN=$($gcc.Directory.FullName)" >> $env:GITHUB_ENV
+          Write-Host "Qt: $prefix"; Write-Host "MinGW: $($gcc.Directory.FullName)"
+
+      - name: Check tag matches the CMake version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^project(ScopeBridge VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match project(ScopeBridge VERSION $version) in CMakeLists.txt"
+            exit 1
+          fi
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $mingw = $env:MINGW_BIN
+          $env:PATH = "$mingw;$env:QT_ROOT_DIR/bin;$env:PATH"
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
+            -DCMAKE_CXX_COMPILER="$mingw/g++.exe" -DCMAKE_MAKE_PROGRAM="$mingw/mingw32-make.exe"
+          cmake --build build -j 4
+
+      # The renderer DLL, TopSky and the symbology preset are built outside this
+      # repository, so they are carried over from the latest published release.
+      - name: Fetch assets from the latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern ScopeBridge-Windows-x64.zip --dir previous
+          unzip -q previous/ScopeBridge-Windows-x64.zip 'assets/*' -d previous
+          test -f previous/assets/JurinasRenderer.dll
+          test -f previous/assets/Symbology.txt
+          test -d previous/assets/TopSky
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR/bin;$env:PATH"
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/ScopeBridge.exe dist/
+          windeployqt --release --compiler-runtime dist/ScopeBridge.exe
+          Copy-Item -Recurse previous/assets dist/assets
+          Copy-Item LICENSE dist/
+          Copy-Item build/_deps/qlementine-src/LICENSE dist/QLEMENTINE-LICENSE.txt
+          Compress-Archive -Path dist/* -DestinationPath ScopeBridge-Windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScopeBridge-Windows-x64
+          path: dist/
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ScopeBridge-Windows-x64.zip \
+            --repo "$GITHUB_REPOSITORY" --title "${GITHUB_REF_NAME#v}" --generate-notes
