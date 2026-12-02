@@ -4,6 +4,7 @@
 #include "crc/profile.h"
 #include "euroscope/package.h"
 #include "ui/window.h"
+#include "vatsys/converter.h"
 #include "vrc/converter.h"
 
 #include <QCoreApplication>
@@ -38,6 +39,23 @@ int main(int argc, char **argv) {
             const auto result = esToVrc(sector, extension, QString::fromLocal8Bit(argv[3]));
             QTextStream(stdout) << result.sector << "\n" << (result.pof.isEmpty() ? QString() : result.pof + "\n")
                                 << result.summary.join(", ") << "\n";
+            for (const auto &warning : result.warnings) QTextStream(stdout) << "Warning: " << warning << "\n";
+            return 0;
+        } catch (const QString &error) {
+            QTextStream(stderr) << error << "\n";
+            return 1;
+        }
+    }
+
+    if (argc >= 5 && QString::fromLocal8Bit(argv[1]) == "--es-to-vatsys") {
+        QCoreApplication cli(argc, argv);
+        try {
+            const QString sector = QString::fromLocal8Bit(argv[2]);
+            const QFileInfo info(sector);
+            const QString extension = argc >= 6 ? QString::fromLocal8Bit(argv[5])
+                                                : info.dir().filePath(info.completeBaseName() + ".ese");
+            const auto result = esToVatsys(sector, extension, QString::fromLocal8Bit(argv[3]), QString::fromLocal8Bit(argv[4]));
+            QTextStream(stdout) << result.profile << "\n" << result.summary.join("\n") << "\n";
             for (const auto &warning : result.warnings) QTextStream(stdout) << "Warning: " << warning << "\n";
             return 0;
         } catch (const QString &error) {

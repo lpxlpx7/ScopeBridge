@@ -13,9 +13,7 @@
 
 namespace scopebridge {
 
-namespace {
-
-QString readSectorText(const QString &path) {
+QString vrc::readSectorText(const QString &path) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) throw QString("Cannot read %1: %2").arg(path, f.errorString());
     const QByteArray bytes = f.readAll();
@@ -26,8 +24,6 @@ QString readSectorText(const QString &path) {
     // need to be identified; Latin-1 keeps every byte at a single character.
     return utf8.hasError() ? QString::fromLatin1(bytes) : text;
 }
-
-} // namespace
 
 // VRC reads the classic SCT2 layout. EuroScope extends it with named GEO
 // lines, REGIONNAME headers, inline numeric colors, fix-name coordinates in
@@ -41,9 +37,9 @@ VrcResult esToVrc(const QString &sectorPath, const QString &extensionPath,
         throw QString("EuroScope extension (.ese) was not found: %1").arg(extensionPath);
     if (destination.trimmed().isEmpty()) throw QString("Choose an output folder for the VRC sector.");
     vrc::EsToVrc converter;
-    converter.load(readSectorText(sectorPath));
+    converter.load(vrc::readSectorText(sectorPath));
     converter.convert();
-    if (!extensionPath.trimmed().isEmpty()) converter.loadExtension(readSectorText(extensionPath), options);
+    if (!extensionPath.trimmed().isEmpty()) converter.loadExtension(vrc::readSectorText(extensionPath), options);
     if (!QDir().mkpath(destination)) throw QString("Cannot create %1").arg(destination);
     VrcResult result;
     const QString stem = safe(QFileInfo(sectorPath).completeBaseName());

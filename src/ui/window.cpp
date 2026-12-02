@@ -171,7 +171,7 @@ int runGui(int argc, char **argv) {
     auto *modeGroup = new QButtonGroup(&window); modeGroup->setExclusive(true);
     {
         int id = 0;
-        for (const QString &text : {QString("CRC → EuroScope"), QString("EuroScope → VRC")}) {
+        for (const QString &text : {QString("CRC → EuroScope"), QString("EuroScope → VRC"), QString("EuroScope → vatSys")}) {
             auto *button = new QPushButton(text); button->setObjectName("segment");
             button->setCheckable(true); button->setCursor(Qt::PointingHandCursor); button->setFocusPolicy(Qt::NoFocus);
             modeGroup->addButton(button, id++); segmentLayout->addWidget(button);
@@ -183,16 +183,18 @@ int runGui(int argc, char **argv) {
     auto *crc = new CrcPage(logFont);
     pages->addWidget(crc);
     pages->addWidget(createVrcPage(logFont));
+    pages->addWidget(createVatsysPage(logFont));
     addFooter(window, root);
 
     auto setMode = [=](int index) {
         if (auto *button = modeGroup->button(index)) button->setChecked(true);
         pages->setCurrentIndex(index);
         subtitle->setText(index == 0 ? "Build a EuroScope package from a saved CRC display."
-                                     : "Convert a EuroScope sector into a VRC sector file.");
+                          : index == 1 ? "Convert a EuroScope sector into a VRC sector file."
+                                       : "Convert a EuroScope FIR into a vatSys profile.");
     };
     QObject::connect(modeGroup, &QButtonGroup::idClicked, &window, setMode);
-    setMode(qBound(0, settings.value("window/tab", 0).toInt(), 1));
+    setMode(qBound(0, settings.value("window/tab", 0).toInt(), 2));
     auto *findShortcut = new QShortcut(QKeySequence::Find, &window);
     QObject::connect(findShortcut, &QShortcut::activated, &window, [setMode, crc] {
         setMode(0);

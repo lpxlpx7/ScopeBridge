@@ -24,11 +24,14 @@ qt_add_executable(ScopeBridge WIN32
     src/ui/crcpage.cpp
     src/ui/pagewidgets.cpp
     src/ui/pathfield.cpp
+    src/ui/vatsyspage.cpp
     src/ui/vrcpage.cpp
     src/ui/window.cpp
     src/vrc/converter.cpp
     src/vrc/sections.cpp
     src/vrc/sector.cpp
+    src/vatsys/converter.cpp
+    src/vatsys/parse.cpp
     resources.qrc
 )
 target_include_directories(ScopeBridge PRIVATE src)
