@@ -43,6 +43,21 @@ From the `.ese` (each can be turned off): `[FREETEXT]` becomes `[LABELS]` using 
 
 Batch use: `ScopeBridge.exe --es-to-vrc <sector.sct> <output-directory> [sector.ese]`.
 
+## EuroScope → vatSys
+
+Switch to EuroScope → vatSys to turn one EuroScope FIR package (for example `ZSHA\ZSHA.sct` and `ZSHA.ese`) into a vatSys profile. Choosing the `.sct` fills in the `.ese`, a template profile from `Documents\vatSys Files\Profiles` whose `Profile.xml` Name matches the FIR code, and a new output folder `<FIR> FIR (ScopeBridge)` beside it. Only what the FIR package contains is converted; EuroScope plugins are not:
+
+- `Airspace.xml`: fixes, VORs and NDBs (aliases with `/` or non-ASCII names are skipped), airports and runway thresholds, airways chained from the `[HIGH/LOW AIRWAY]` segments, and SIDs/STARs from the `.ese` `[SIDSSTARS]` with their runways;
+- `Volumes.xml`: one volume per `.ese` `SECTOR`, its polygon chained from the `BORDER` sector lines (`CIRCLE_SECTORLINE` included) with the sector's altitude limits;
+- `Sectors.xml`: one sector per `[POSITIONS]` entry, using the EuroScope ID as the vatSys sector name; the owner lists decide each sector's volumes and `ResponsibleSectors`. Sectors outside the FIR are kept only when they own a volume, for hand-offs;
+- `Positions.xml`: an ASD display for each CTR, APP and TWR position of the FIR, centred on the area it covers;
+- `Maps/`: CTR/APP/TWR/neighbour boundaries, airways, waypoints, navaids, airports, runways, SID/STAR diagrams, sector frequencies, `[GEO]`, `[ARTCC*]`, `[REGIONS]`, `[LABELS]` and `.ese` free text (one map per group under `ES_FREETEXT`);
+- `AlertParameters.xml` with the FIR's terminal and en-route volumes, `Misc.xml` with the FIR airports as ground-track filter, and `Profile.xml` with the sector's AIRAC.
+
+Colours, labels, strips, performance, ATIS, CPDLC, MET, SSR and track files are copied from the template unchanged. Plugins are never copied: the output has no `Plugins` folder, and converting into an older ScopeBridge output removes the one an earlier version copied there. When the template is the same FIR, its radar sites, DEM regions and coastline are kept; otherwise an SSR and a surface radar are placed at each airport with runways. The output folder must be new or a previous ScopeBridge output; the template and the EuroScope files are never changed.
+
+Batch use: `ScopeBridge.exe --es-to-vatsys <sector.sct> <template-profile> <output-profile> [sector.ese]`.
+
 ## ARTCC compatibility
 
 The facility comes from the profile's `ArtccId`; nothing is hard-coded to ZME. ScopeBridge finds the corresponding `ARTCCs/<ArtccId>.json`, resolves a STARS `SelectedVideoMapIds` entry against the display facility's `starsConfiguration.videoMapIds` (or its parent facility), maps ERAM `ActiveGeoMap` and `MapFilters` through the facility's geo-map list and feature filters, and supports tower-cab, ASDEX and SAID displays. It looks for GeoJSON files in `VideoMaps/<ArtccId>/` or in a directly selected ARTCC map folder. Tested with profiles from ZDC, ZLA, ZME, ZNY, ZOA and ZSU. If CRC has changed its facility data since a profile was saved, out-of-range map numbers are reported; unselected maps remain available in the renderer panel but start hidden.
