@@ -11,6 +11,26 @@ FetchContent_Declare(qlementine
     URL https://api.github.com/repos/oclero/qlementine/tarball/13f72eb8b53bafd9ac24e5562d8ddc28d5440469
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(qlementine)
-qt_add_executable(ScopeBridge WIN32 main.cpp resources.qrc)
+qt_add_executable(ScopeBridge WIN32
+    main.cpp
+    src/common/coordinates.cpp
+    src/common/files.cpp
+    src/crc/profile.cpp
+    src/euroscope/assets.cpp
+    src/euroscope/maplayers.cpp
+    src/euroscope/package.cpp
+    src/euroscope/xplane.cpp
+    src/ui/crcactions.cpp
+    src/ui/crcpage.cpp
+    src/ui/pagewidgets.cpp
+    src/ui/pathfield.cpp
+    src/ui/vrcpage.cpp
+    src/ui/window.cpp
+    src/vrc/converter.cpp
+    src/vrc/sections.cpp
+    src/vrc/sector.cpp
+    resources.qrc
+)
+target_include_directories(ScopeBridge PRIVATE src)
 target_compile_definitions(ScopeBridge PRIVATE SCOPEBRIDGE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(ScopeBridge PRIVATE Qt6::Core Qt6::Widgets Qt6::Network Qt6::Svg qlementine)
