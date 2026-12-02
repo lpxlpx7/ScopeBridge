@@ -68,3 +68,7 @@ The CMake build downloads Qlementine from its pinned v1.4.2 commit on GitHub. `Q
 The renderer DLL must be built as x86 using `plugin/build.bat` in a Visual Studio x86 Native Tools environment; the Qt GUI is x64. For a standalone checkout, apply [`renderer-world-polygons.patch`](renderer-world-polygons.patch) to the matching renderer workspace before building; it includes layer defaults and UTF-8 panel labels. Copy the resulting `plugin/bin/JurinasRenderer.dll` to `build/release/assets/JurinasRenderer.dll`, and the workspace's `ZME/Plugins/TopSky` and `ZME/Settings/Symbology.txt` to `build/release/assets/TopSky` and `build/release/assets/Symbology.txt`. Deploy Qt with `windeployqt` and copy `build/ScopeBridge.exe` into `build/release` before distributing that directory. If an asset is missing, the app reports it and does not write the PRF.
 
 For batch use: `ScopeBridge.exe --convert <profile.json> <output-directory> [VideoMaps-folder] [base-sector.sct] [X-Plane-Custom-Data]`.
+
+## Release
+
+GitHub Actions builds every push and pull request (`.github/workflows/release.yml`) and uploads the packaged folder as an artifact. To publish a release, set the new version in `project(ScopeBridge VERSION ...)` in `CMakeLists.txt`, commit it, and push a matching tag such as `v1.4.0`; the workflow then attaches `ScopeBridge-Windows-x64.zip` to a new release with generated notes. The renderer DLL, TopSky files and symbology preset are not built in CI: they are taken from the latest published release, so a release that changes them must still be packaged by hand.
