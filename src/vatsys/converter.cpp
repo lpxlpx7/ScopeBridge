@@ -3,9 +3,9 @@
 
 #include "converter.h"
 #include "model.h"
+#include "profilefiles.h"
 #include "common/files.h"
 
-#include <QDate>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -20,39 +20,8 @@ namespace {
 
 using namespace vatsys;
 
-const QString kHead = "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
-const QString kMarker = ".scopebridge-vatsys";
-
 // System files EuroScope has no equivalent for; they are copied from the template unchanged.
-const QStringList kTemplateFiles = {"ATIS.xml", "CPDLC.xml", "Colours.xml", "Labels.xml", "MET.xml", "Performance.xml",
-                                    "SSRAssignment.xml", "Strips.xml", "Tracks.xml", "DefaultJurisdiction.xml",
-                                    "RestrictedAreas.xml"};
-
-QString esc(const QString &text) { return text.toHtmlEscaped(); }
-
-QString readText(const QString &path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    QByteArray bytes = f.readAll();
-    if (bytes.startsWith("\xEF\xBB\xBF")) bytes.remove(0, 3);
-    return QString::fromUtf8(bytes);
-}
-
-QString frequency(const QString &value) {
-    bool ok = false;
-    const double f = value.toDouble(&ok);
-    return ok ? QString::number(f, 'f', 3) : QString("199.998");
-}
-
-struct Box {
-    double minLat = 1e9, maxLat = -1e9, minLon = 1e9, maxLon = -1e9;
-    void add(const Point &p) {
-        minLat = std::min(minLat, p.lat); maxLat = std::max(maxLat, p.lat);
-        minLon = std::min(minLon, p.lon); maxLon = std::max(maxLon, p.lon);
-    }
-    bool valid() const { return minLat <= maxLat; }
-    Point center() const { return {(minLat + maxLat) / 2, (minLon + maxLon) / 2}; }
-};
+const QStringList kTemplateFiles = systemTemplateFiles() + QStringList{"DefaultJurisdiction.xml", "RestrictedAreas.xml"};
 
 struct Map { QString file, name, body; };
 
@@ -521,36 +490,9 @@ void Writer::writePositions() {
 }
 
 void Writer::writeSystemFiles() {
-    int copied = 0;
-    for (const auto &name : kTemplateFiles) {
-        const QString source = QDir(templateDir).filePath(name);
-        if (!QFileInfo::exists(source)) { warnings << "The template has no " + name + "; vatSys may use its defaults."; continue; }
-        const QString target = QDir(destination).filePath(name);
-        QFile::remove(target);
-        if (!QFile::copy(source, target)) throw QString("Cannot copy %1").arg(source);
-        ++copied;
-    }
-
-    const QString templateProfile = readText(QDir(templateDir).filePath("Profile.xml"));
-    static const QRegularExpression servers("<Servers>.*</Servers>", QRegularExpression::DotMatchesEverythingOption);
-    const auto serverMatch = servers.match(templateProfile);
-    write("Profile.xml", {kHead,
-        QString("<Profile Name=\"%1\" FullName=\"%2\">").arg(esc(es.fir), esc(QFileInfo(destination).fileName())),
-        QString("\t<Version AIRAC=\"%1\" Revision=\"ScopeBridge\" PublishDate=\"%2\" />")
-            .arg(es.airac, QDate::currentDate().toString("yyyyMMdd")),
-        "\t" + (serverMatch.hasMatch() ? serverMatch.captured(0)
-                                       : QString("<Servers>\n\t\t<VATSIMStatus url=\"https://status.vatsim.net/\" />\n\t</Servers>")),
-        "</Profile>"});
-
-    const QString airportList = memberAirports.join(',');
-    QString misc = readText(QDir(templateDir).filePath("Misc.xml"));
-    static const QRegularExpression filter("<FilterGroundTracks>[^<]*</FilterGroundTracks>");
-    if (misc.isEmpty())
-        misc = kHead + "\n<Misc>\n  <RVSMBand Lower=\"29100\" Upper=\"41100\" />\n  <Transition Altitude=\"9800\" />\n"
-                       "  <FilterGroundTracks>" + airportList + "</FilterGroundTracks>\n</Misc>\n";
-    else if (misc.contains(filter)) misc.replace(filter, "<FilterGroundTracks>" + airportList + "</FilterGroundTracks>");
-    else misc.replace("</Misc>", "  <FilterGroundTracks>" + airportList + "</FilterGroundTracks>\n</Misc>");
-    scopebridge::write(QDir(destination).filePath("Misc.xml"), misc);
+    const int copied = copyTemplateFiles(templateDir, destination, kTemplateFiles, warnings);
+    writeProfileXml(templateDir, destination, es.fir, es.airac);
+    writeMisc(templateDir, destination, memberAirports);
 
     // Radar coverage and terrain belong to the area: kept from a template of the same FIR, otherwise generated.
     const QString radars = QDir(templateDir).filePath("Radars.xml");
@@ -575,18 +517,9 @@ void Writer::writeSystemFiles() {
         QFile::remove(QDir(destination).filePath("DEM.xml"));
         QFile::copy(dem, QDir(destination).filePath("DEM.xml"));
     } else {
-        static const QRegularExpression url("DownloadURL=\"([^\"]*)\"");
-        const QString download = url.match(readText(dem)).captured(1);
         Box box;
         for (const auto &id : memberIds) for (const auto &v : volumesOf.value(id)) for (const auto &p : volume[v]->polygon) box.add(p);
-        QStringList tiles;     // 10-degree tiles named by their north-west corner
-        if (box.valid())
-            for (int lon = int(std::floor(box.minLon / 10)) * 10; lon <= box.maxLon; lon += 10)
-                for (int lat = int(std::ceil(box.minLat / 10)) * 10; lat - 10 < box.maxLat; lat += 10)
-                    tiles << QString("%1%2%3%4").arg(lon < 0 ? 'w' : 'e').arg(std::abs(lon), 3, 10, QChar('0'))
-                                 .arg(lat < 0 ? 's' : 'n').arg(std::abs(lat), 2, 10, QChar('0'));
-        write("DEM.xml", {kHead, QString("<DEM DownloadURL=\"%1\">").arg(esc(download)),
-                          "  <RequiredDataRegions>" + tiles.join(',') + "</RequiredDataRegions>", "</DEM>"});
+        writeDem(templateDir, destination, {box});
     }
 
     // Conflict alerts use the FIR's own approach/tower and en-route volumes.
@@ -624,15 +557,13 @@ QString defaultVatsysProfiles() {
 
 QString findVatsysTemplate(const QString &profilesDir, const QString &fir) {
     if (fir.isEmpty()) return {};
-    static const QRegularExpression nameAttribute("<Profile\\b[^>]*?\\sName=\"([^\"]*)\"");
     const auto entries = QDir(profilesDir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     for (const auto &entry : entries) {
-        if (QFileInfo::exists(QDir(entry.filePath()).filePath(kMarker))) continue;
-        const QString name = nameAttribute.match(readText(QDir(entry.filePath()).filePath("Profile.xml"))).captured(1);
-        if (name.compare(fir, Qt::CaseInsensitive) == 0) return entry.filePath();
+        if (QFileInfo::exists(QDir(entry.filePath()).filePath(vatsys::kMarker))) continue;
+        if (vatsys::templateName(entry.filePath()).compare(fir, Qt::CaseInsensitive) == 0) return entry.filePath();
     }
     for (const auto &entry : entries)
-        if (!QFileInfo::exists(QDir(entry.filePath()).filePath(kMarker)) && entry.fileName().startsWith(fir + " ", Qt::CaseInsensitive))
+        if (!QFileInfo::exists(QDir(entry.filePath()).filePath(vatsys::kMarker)) && entry.fileName().startsWith(fir + " ", Qt::CaseInsensitive))
             return entry.filePath();
     return {};
 }
@@ -643,15 +574,7 @@ VatsysResult esToVatsys(const QString &sectorPath, const QString &extensionPath,
     if (!QFileInfo(sectorPath).isFile()) throw QString("EuroScope sector was not found: %1").arg(sectorPath);
     if (extensionPath.trimmed().isEmpty() || !QFileInfo(extensionPath).isFile())
         throw QString("The EuroScope extension (.ese) is required: vatSys sectors and volumes come from its [AIRSPACE] and [POSITIONS].");
-    if (templateProfile.trimmed().isEmpty() || !QFileInfo(templateProfile).isDir())
-        throw QString("Choose an existing vatSys profile folder as the template.");
-    if (destination.trimmed().isEmpty()) throw QString("Choose an output folder for the vatSys profile.");
-    const QString target = QFileInfo(destination).absoluteFilePath();
-    if (target.compare(QFileInfo(templateProfile).absoluteFilePath(), Qt::CaseInsensitive) == 0)
-        throw QString("The output folder is the template profile. Choose a different output folder.");
-    QDir dir(target);
-    if (dir.exists() && !dir.isEmpty() && !QFileInfo::exists(dir.filePath(kMarker)))
-        throw QString("%1 already exists and was not created by ScopeBridge. Choose an empty or new folder.").arg(target);
+    const QString target = vatsys::checkOutput(templateProfile, destination);
 
     Writer w;
     w.templateDir = templateProfile;
@@ -662,21 +585,10 @@ VatsysResult esToVatsys(const QString &sectorPath, const QString &extensionPath,
     w.es.loadExtension(vrc::readSectorText(extensionPath));
     if (w.es.positions.isEmpty()) throw QString("The .ese has no [POSITIONS]; a vatSys profile needs at least one sector.");
 
-    static const QRegularExpression nameAttribute("<Profile\\b[^>]*?\\sName=\"([^\"]*)\"");
-    const QString templateName = nameAttribute.match(readText(QDir(templateProfile).filePath("Profile.xml"))).captured(1);
+    const QString templateName = vatsys::templateName(templateProfile);
     w.sameFir = templateName.compare(fir, Qt::CaseInsensitive) == 0;
-    static const QRegularExpression colourName("<Name>([^<]+)</Name>");
-    for (auto it = colourName.globalMatch(readText(QDir(templateProfile).filePath("Colours.xml"))); it.hasNext();)
-        w.colours << it.next().captured(1).trimmed();
-
-    // A previous ScopeBridge output is regenerated. Plugins are never part of a converted profile, so a
-    // Plugins folder that an older version copied there is removed as well.
-    if (dir.exists(kMarker)) {
-        QDir(dir.filePath("Maps")).removeRecursively();
-        QDir(dir.filePath("Plugins")).removeRecursively();
-    }
-    if (!QDir().mkpath(target)) throw QString("Cannot create %1").arg(target);
-    scopebridge::write(dir.filePath(kMarker), "Created by ScopeBridge from " + QFileInfo(sectorPath).absoluteFilePath() + "\n");
+    w.colours = vatsys::templateColours(templateProfile);
+    vatsys::resetOutput(target, QFileInfo(sectorPath).absoluteFilePath());
 
     w.classify();
     w.writeVolumes();

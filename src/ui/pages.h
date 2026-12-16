@@ -41,5 +41,6 @@ private:
 
 QWidget *createVrcPage(const QFont &logFont);
 QWidget *createVatsysPage(const QFont &logFont);
+QWidget *createCrcVatsysPage(const QFont &logFont);
 
 } // namespace scopebridge

@@ -5,6 +5,7 @@
 #include "euroscope/package.h"
 #include "ui/window.h"
 #include "vatsys/converter.h"
+#include "vatsys/fromcrc.h"
 #include "vrc/converter.h"
 
 #include <QCoreApplication>
@@ -55,6 +56,29 @@ int main(int argc, char **argv) {
             const QString extension = argc >= 6 ? QString::fromLocal8Bit(argv[5])
                                                 : info.dir().filePath(info.completeBaseName() + ".ese");
             const auto result = esToVatsys(sector, extension, QString::fromLocal8Bit(argv[3]), QString::fromLocal8Bit(argv[4]));
+            QTextStream(stdout) << result.profile << "\n" << result.summary.join("\n") << "\n";
+            for (const auto &warning : result.warnings) QTextStream(stdout) << "Warning: " << warning << "\n";
+            return 0;
+        } catch (const QString &error) {
+            QTextStream(stderr) << error << "\n";
+            return 1;
+        }
+    }
+
+    if (argc >= 5 && QString::fromLocal8Bit(argv[1]) == "--crc-to-vatsys") {
+        QCoreApplication cli(argc, argv);
+        try {
+            CrcVatsysOptions options;
+            QStringList args;
+            for (int i = 2; i < argc; ++i) {
+                const QString arg = QString::fromLocal8Bit(argv[i]);
+                if (arg == "--all-maps") options.allMaps = true;
+                else if (arg == "--no-navdata") options.navdata = false;
+                else args << arg;
+            }
+            if (args.size() < 3) throw QString("Usage: --crc-to-vatsys <ARTCC id or json> <template-profile> <output-profile> [VideoMaps] [--all-maps] [--no-navdata]");
+            const QString maps = args.size() >= 4 ? args[3] : QDir(defaultCrcRoot()).filePath("VideoMaps");
+            const auto result = crcToVatsys(args[0], maps, args[1], args[2], options);
             QTextStream(stdout) << result.profile << "\n" << result.summary.join("\n") << "\n";
             for (const auto &warning : result.warnings) QTextStream(stdout) << "Warning: " << warning << "\n";
             return 0;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(ScopeBridge VERSION 1.4.2 LANGUAGES CXX)
+project(ScopeBridge VERSION 1.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTORCC ON)
@@ -15,6 +15,7 @@ qt_add_executable(ScopeBridge WIN32
     main.cpp
     src/common/coordinates.cpp
     src/common/files.cpp
+    src/crc/navdata.cpp
     src/crc/profile.cpp
     src/euroscope/assets.cpp
     src/euroscope/maplayers.cpp
@@ -22,6 +23,7 @@ qt_add_executable(ScopeBridge WIN32
     src/euroscope/xplane.cpp
     src/ui/crcactions.cpp
     src/ui/crcpage.cpp
+    src/ui/crcvatsyspage.cpp
     src/ui/pagewidgets.cpp
     src/ui/pathfield.cpp
     src/ui/vatsyspage.cpp
@@ -31,7 +33,9 @@ qt_add_executable(ScopeBridge WIN32
     src/vrc/sections.cpp
     src/vrc/sector.cpp
     src/vatsys/converter.cpp
+    src/vatsys/fromcrc.cpp
     src/vatsys/parse.cpp
+    src/vatsys/profilefiles.cpp
     resources.qrc
 )
 target_include_directories(ScopeBridge PRIVATE src)

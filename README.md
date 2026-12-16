@@ -83,3 +83,39 @@ The CMake build downloads Qlementine from its pinned v1.4.2 commit on GitHub. `Q
 The renderer DLL must be built as x86 using `plugin/build.bat` in a Visual Studio x86 Native Tools environment; the Qt GUI is x64. For a standalone checkout, apply [`renderer-world-polygons.patch`](renderer-world-polygons.patch) to the matching renderer workspace before building; it includes layer defaults and UTF-8 panel labels. Copy the resulting `plugin/bin/JurinasRenderer.dll` to `build/release/assets/JurinasRenderer.dll`, and the workspace's `ZME/Plugins/TopSky` and `ZME/Settings/Symbology.txt` to `build/release/assets/TopSky` and `build/release/assets/Symbology.txt`. Deploy Qt with `windeployqt` and copy `build/ScopeBridge.exe` into `build/release` before distributing that directory. If an asset is missing, the app reports it and does not write the PRF.
 
 For batch use: `ScopeBridge.exe --convert <profile.json> <output-directory> [VideoMaps-folder] [base-sector.sct] [X-Plane-Custom-Data]`.
+
+## CRC → vatSys
+
+Switch to CRC → vatSys to turn a CRC ARTCC (for example `ZOA`) into a vatSys profile. Pick the ARTCC from the list of ARTCCs CRC has downloaded (`%LOCALAPPDATA%\CRC\ARTCCs`), the CRC `VideoMaps` folder, and a vatSys template profile; the output folder `<ARTCC> ARTCC (ScopeBridge)` is placed beside the template.
+
+- `Sectors.xml`: one sector per CRC position (ARTCC and every child facility), named by callsign, with its frequency;
+- `Positions.xml`: an ASD display for each ERAM geo map group, each STARS area (centre and range from the area) and each tower (tower cab, ASDE-X and SAID maps, centred on the tower), listing the sectors of that facility;
+- `Maps/CRC/<facility>/`: each GeoJSON video map those displays use (or every ARTCC map with *Also convert maps no display uses*). Lines keep CRC's solid/dashed style, points with text become labels and the others symbols; polygons are filled on tower and ASDE-X maps and drawn as outlines elsewhere. STARS maps keep their number in the name, e.g. `NCT_041_RVMNCT941S`;
+- `Airspace.xml` from CRC's `NavData.dat`: airports (with runway thresholds), fixes and airways around the ARTCC. NavData does not tie DPs/STARs to runways, so no SIDs/STARs are written;
+- `Radars.xml`: an SSR at each ERAM visibility centre and STARS area and a surface radar at each tower; `Misc.xml` filters ground tracks at the tower airports; `DEM.xml` covers the ARTCC; `Profile.xml` takes the AIRAC from the NavData date.
+
+CRC has no airspace geometry, so `Volumes.xml` is empty: sectors have no jurisdiction area, conflict alerts are off, and jurisdiction and hand-offs are manual. Colours, labels, strips, performance, ATIS, CPDLC, MET, SSR and track files come from the template; its jurisdiction rules and restricted areas are not copied. CRC files are never changed.
+
+Batch use: `ScopeBridge.exe --crc-to-vatsys <ARTCC id or ARTCC json> <template-profile> <output-profile> [VideoMaps] [--all-maps] [--no-navdata]`.
+
+### CRC → vatSys: limitations and open questions
+
+**Status.** The output has not been loaded in vatSys yet. Converting ZOA gives 265 sectors, 96 displays (13 ERAM, 49 STARS, 34 tower), 621 video maps and an `Airspace.xml` with about 6,800 fixes, 870 airports and 790 airways; every written XML file parses. The shared profile-writing code (`src/vatsys/profilefiles.*`) was moved out of the EuroScope → vatSys converter, whose output for ZSHA and ZBPE is unchanged. Places far from the ARTCC's core (such as Kwajalein, which ZOA owns through its oceanic airspace) get their own small area for NavData and DEM tiles instead of stretching one bounding box across the Pacific. The ARTCC picker is a list, not a combo box: Qlementine recurses without end when it styles a combo box popup with Qt 6.12.
+
+**Limitations of the CRC data:**
+
+- **No airspace volumes.** CRC has no sector geometry, so `Volumes.xml` is empty. Sectors have no jurisdiction area, conflict alerts (STCA/MTCA) are off, and jurisdiction and hand-offs are manual.
+- **No SIDs/STARs.** `NavData.dat` lists DPs and STARs but does not tie them to an airport or runway, which vatSys requires, so `SIDSTARs` is empty.
+- **Fixes and navaids are not distinguished.** NavData has one list of points, so VORs and NDBs are written as fixes without a frequency.
+- **Radar sites are generated**, not real: an SSR at each ERAM visibility centre and STARS area and a surface radar at each tower.
+- **Display ranges are estimates.** STARS displays use the area's surveillance range, ERAM displays 600 NM and towers 10 NM; tower displays without a tower location fall back to the airport position, and displays with no known location are left out.
+- **Map styling is simplified.** Colours, line thickness, STARS brightness categories and text size/offsets from the GeoJSON are not carried over; symbols are mapped to three vatSys types (airports → `Reticle`, waypoints/intersections → `HollowTriangle`, everything else → `DotFillCircle`); filled polygons lose their holes.
+- **Video maps that are not valid GeoJSON are skipped** and listed in the warnings (CRC's ZAN and ZSU folders each contain one).
+- Airways keep only their longest run of consecutive fixes inside the ARTCC area (vatSys takes one route per airway name); duplicate fix names inside the area keep the first one.
+
+**vatSys format details to verify on first load:**
+
+- Filled polygons are written as `<Infill>` in a separate `Type="System"` map named `<map>_FILL`; real profiles only use `Infill` in `Ground_*` maps.
+- `AlertParameters.xml` has an empty `<ConflictAlerts />` because there are no volumes to alert on.
+- `SystemRunways` lists each ARTCC airport's runways as self-closing `<Runway Name="…" DataRunway="…" />` elements with no SIDs or STARs.
+- Display `DefaultRange`/`VisibilityRange` units are assumed to be nautical miles.

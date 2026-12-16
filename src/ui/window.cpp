@@ -171,7 +171,7 @@ int runGui(int argc, char **argv) {
     auto *modeGroup = new QButtonGroup(&window); modeGroup->setExclusive(true);
     {
         int id = 0;
-        for (const QString &text : {QString("CRC → EuroScope"), QString("EuroScope → VRC"), QString("EuroScope → vatSys")}) {
+        for (const QString &text : {QString("CRC → EuroScope"), QString("EuroScope → VRC"), QString("EuroScope → vatSys"), QString("CRC → vatSys")}) {
             auto *button = new QPushButton(text); button->setObjectName("segment");
             button->setCheckable(true); button->setCursor(Qt::PointingHandCursor); button->setFocusPolicy(Qt::NoFocus);
             modeGroup->addButton(button, id++); segmentLayout->addWidget(button);
@@ -184,6 +184,7 @@ int runGui(int argc, char **argv) {
     pages->addWidget(crc);
     pages->addWidget(createVrcPage(logFont));
     pages->addWidget(createVatsysPage(logFont));
+    pages->addWidget(createCrcVatsysPage(logFont));
     addFooter(window, root);
 
     auto setMode = [=](int index) {
@@ -191,10 +192,11 @@ int runGui(int argc, char **argv) {
         pages->setCurrentIndex(index);
         subtitle->setText(index == 0 ? "Build a EuroScope package from a saved CRC display."
                           : index == 1 ? "Convert a EuroScope sector into a VRC sector file."
-                                       : "Convert a EuroScope FIR into a vatSys profile.");
+                          : index == 2 ? "Convert a EuroScope FIR into a vatSys profile."
+                                       : "Convert a CRC ARTCC into a vatSys profile.");
     };
     QObject::connect(modeGroup, &QButtonGroup::idClicked, &window, setMode);
-    setMode(qBound(0, settings.value("window/tab", 0).toInt(), 2));
+    setMode(qBound(0, settings.value("window/tab", 0).toInt(), 3));
     auto *findShortcut = new QShortcut(QKeySequence::Find, &window);
     QObject::connect(findShortcut, &QShortcut::activated, &window, [setMode, crc] {
         setMode(0);
